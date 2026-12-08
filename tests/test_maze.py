@@ -2,7 +2,7 @@
 
 Programmer: Michael Soto
 Date: November 22, 2026
-Version: 2.1.2
+Version: 2.1.3
 Course: CS 499 Computer Science Capstone, Enhancement One (software design and engineering)
 
 Intent:
@@ -20,6 +20,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
+# Everything the maze module offers: parsing, validation, generation and the game itself.
 from pirate_agent.maze import (
     MAX_FILE_BYTES,
     PIRATE_MARK,
@@ -41,6 +42,7 @@ from pirate_agent.maze import (
 
 def test_cs370_maze_matches_the_notebook(cs370_maze):
     """The shipped maze has the notebook's shape, treasure, 50 free cells and 28-move farthest cell."""
+    # 8 x 8 with the treasure in the bottom-right corner, as in the starter file.
     assert cs370_maze.shape == (8, 8)
     assert cs370_maze.target == (7, 7)
     assert len(cs370_maze.free_cells) == 50  # "50 of 50 free cells" in the CS 370 audit
@@ -49,6 +51,7 @@ def test_cs370_maze_matches_the_notebook(cs370_maze):
 
 def test_maze_grid_is_read_only(cs370_maze):
     """A validated grid cannot be edited afterward, so no later code can undo its validation."""
+    # NumPy raises ValueError on any write to an array marked read-only.
     with pytest.raises(ValueError):
         cs370_maze.grid[0, 0] = 0
 

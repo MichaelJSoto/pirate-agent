@@ -2,6 +2,31 @@
 
 All notable changes to this project. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [2.1.3] - 2026-12-08
+
+Comments only; no behavior changes, and the 2.1.0 evidence and pretrained run still apply.
+The final round of instructor feedback asked for comments that tell a reader what the code is
+doing, and said more is better than fewer. The docstrings already said what each function is
+for; this release adds inline comments inside the longer bodies, so each step reads at a glance.
+
+### Added
+- Inline comments that walk through each step of `parse_config()`, `load_config()`,
+  `parse_maze()`, `generate_maze()`, `Trainer.train()`, `Trainer._play_game()`,
+  `DQNAgent.learn()`, the compiled learning step, the safe model loader, the run log reader and
+  writer, and every command in `cli.py`.
+- Group comments in the configuration rules table: run size, learning, exploration, stopping
+  and logging.
+- Comments in `scripts/evidence.py` (one per job and per summary section), `scripts/figures.py`
+  and `scripts/time_original.py`.
+- A comment on each job and setting in the CI workflow and on each table in `pyproject.toml`.
+- Step comments in the longer tests and in every code cell of the demo notebook.
+
+### Changed
+- The demo notebook was run again so its printed version matches this release. Every result is
+  the same except the wall-clock time of the 5 x 5 training run.
+- Version 2.1.3 in `pyproject.toml`, `__init__.py` and the header of every file this release
+  touched.
+
 ## [2.1.2] - 2026-11-22
 
 Comments only; no behavior changes, and the 2.1.0 evidence and pretrained run still apply.

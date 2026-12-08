@@ -2,7 +2,7 @@
 
 Programmer: Michael Soto
 Date: November 22, 2026
-Version: 2.1.2
+Version: 2.1.3
 Course: CS 499 Computer Science Capstone, Enhancement One (software design and engineering)
 
 Intent:
@@ -95,31 +95,38 @@ class AppConfig:
 _INT = "int"
 _FLOAT = "float"
 _TRAINING_RULES: dict[str, tuple[str, float, float]] = {
+    # Run size: the seed, the game budget, the replay memory and how often the target network syncs.
     "seed": (_INT, 0, 2**32 - 1),
     "max_epochs": (_INT, 1, 1_000_000),
     "memory_size": (_INT, 1, 1_000_000),
     "batch_size": (_INT, 1, 4_096),
     "target_sync_every": (_INT, 1, 1_000_000),
+    # Learning: the optimizer's step size and how much a future reward counts today.
     "learning_rate": (_FLOAT, 1e-9, 1.0),
     "discount": (_FLOAT, 0.0, 1.0),
+    # Exploration: how often the pirate tries a random move, and how that rate falls over time.
     "epsilon_start": (_FLOAT, 0.0, 1.0),
     "epsilon_min": (_FLOAT, 0.0, 1.0),
     "epsilon_decay": (_FLOAT, 0.0, 1.0),
     "settle_win_rate": (_FLOAT, 0.0, 1.0),
     "epsilon_settled": (_FLOAT, 0.0, 1.0),
+    # Stopping: the win rate to reach, the window it is measured over, and the two patience limits.
     "target_win_rate": (_FLOAT, 0.0, 1.0),
     "win_window": (_INT, 1, 100_000),
     "patience": (_INT, 1, 1_000_000),
     "target_shortest_share": (_FLOAT, 0.0, 1.0),
     "polish_patience": (_INT, 1, 1_000_000),
+    # Logging: games between progress lines.
     "log_every": (_INT, 1, 1_000_000),
 }
+# A generated maze is from 2 x 2 to 32 x 32 cells, with at most 60% of its cells starting as walls.
 _GENERATE_RULES: dict[str, tuple[str, float, float]] = {
     "rows": (_INT, 2, 32),
     "cols": (_INT, 2, 32),
     "wall_density": (_FLOAT, 0.0, 0.6),
     "seed": (_INT, 0, 2**32 - 1),
 }
+# The sections a configuration file may contain, and the keys allowed in each one.
 _SECTIONS = {"maze": {"file", "generate"}, "training": set(_TRAINING_RULES), "output": {"runs_dir"}}
 
 
@@ -172,12 +179,16 @@ def _section(data: dict[str, Any], name: str) -> dict[str, Any]:
 
 def parse_config(text: str, base_dir: Path, source: str = "configuration") -> AppConfig:
     """Parses and validates TOML text. Relative paths are taken from `base_dir`."""
+    # Parse the TOML first; a syntax error becomes one plain sentence instead of a traceback.
     try:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError as error:
         raise ConfigError(f"{source} is not valid TOML: {error}") from None
+    # Only the [maze], [training] and [output] sections may appear at the top level.
     _check_keys(data, set(_SECTIONS), "top level")
 
+    # [training]: check every key and value against its rule, then build the settings object.
+    # Any setting the file leaves out keeps its CS 370 default from TrainingConfig.
     training_table = _section(data, "training")
     _check_keys(training_table, set(_TRAINING_RULES), "training")
     values = {
@@ -185,9 +196,11 @@ def parse_config(text: str, base_dir: Path, source: str = "configuration") -> Ap
         for name, value in training_table.items()
     }
     training = TrainingConfig(**values)
+    # Exploration only ever falls, so its floor cannot sit above its starting rate.
     if training.epsilon_min > training.epsilon_start:
         raise ConfigError("[training] epsilon_min cannot be larger than epsilon_start")
 
+    # [maze]: exactly one source, either a maze file or the settings for a generated maze.
     maze_table = _section(data, "maze")
     _check_keys(maze_table, _SECTIONS["maze"], "maze")
     if ("file" in maze_table) == ("generate" in maze_table):
@@ -195,10 +208,12 @@ def parse_config(text: str, base_dir: Path, source: str = "configuration") -> Ap
     maze_file = None
     generate = None
     if "file" in maze_table:
+        # A maze file is a non-empty path, taken from the configuration file's own folder.
         if not isinstance(maze_table["file"], str) or not maze_table["file"].strip():
             raise ConfigError("[maze] file must be a path in quotes")
         maze_file = (base_dir / maze_table["file"]).resolve()
     else:
+        # A generated maze has its own [maze.generate] table, checked the same way as [training].
         gen_table = maze_table["generate"]
         if not isinstance(gen_table, dict):
             raise ConfigError("[maze.generate] must be a table of settings")
@@ -210,11 +225,13 @@ def parse_config(text: str, base_dir: Path, source: str = "configuration") -> Ap
             }
         )
 
+    # [output]: where run folders are written, "runs" beside the configuration file by default.
     output_table = _section(data, "output")
     _check_keys(output_table, _SECTIONS["output"], "output")
     runs_dir_text = output_table.get("runs_dir", "runs")
     if not isinstance(runs_dir_text, str) or not runs_dir_text.strip():
         raise ConfigError("[output] runs_dir must be a path in quotes")
+    # Every section passed its checks, so assemble the whole configuration.
     return AppConfig(
         training=training,
         runs_dir=(base_dir / runs_dir_text).resolve(),
@@ -227,17 +244,21 @@ def parse_config(text: str, base_dir: Path, source: str = "configuration") -> Ap
 def load_config(path: str | Path) -> AppConfig:
     """Reads and validates a .toml configuration file. The size is checked before reading."""
     path = Path(path)
+    # Refuse the wrong kind of file, or a missing one, before anything is read.
     if path.suffix != ".toml":
         raise ConfigError(f"{path.name}: configuration files must end in '.toml'")
     if not path.is_file():
         raise ConfigError(f"{path.name}: no such configuration file")
+    # Check the size on disk first, so an oversized file is never loaded into memory.
     size = path.stat().st_size
     if size > MAX_CONFIG_BYTES:
         raise ConfigError(
             f"{path.name} is {size:,} bytes; a configuration file may be at most {MAX_CONFIG_BYTES:,}"
         )
+    # Decode the bytes here, so a binary or mis-encoded file gets a clear message.
     try:
         text = path.read_bytes().decode("utf-8")
     except UnicodeDecodeError:
         raise ConfigError(f"{path.name} is not UTF-8 text") from None
+    # Paths inside the file are taken from the file's own folder, not the working folder.
     return parse_config(text, path.parent, source=path.name)

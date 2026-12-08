@@ -2,7 +2,7 @@
 
 Programmer: Michael Soto
 Date: November 15, 2026
-Version: 2.1.1
+Version: 2.1.3
 Course: CS 499 Computer Science Capstone, Enhancement One (software design and engineering)
 
 Intent:
@@ -34,6 +34,7 @@ import time
 from collections import deque
 from pathlib import Path
 
+# Import the package straight from src/, so the script runs from a fresh checkout without installing.
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
@@ -53,6 +54,7 @@ def train_once(maze, training):
     from pirate_agent.agent import DQNAgent, configure_determinism
     from pirate_agent.trainer import Trainer
 
+    # Seed first, build a new agent, train it, then audit it from every free cell.
     configure_determinism(training.seed)
     agent = DQNAgent.create(maze.size, training)
     result = Trainer(agent, maze, training).train()
@@ -81,16 +83,19 @@ def seed_sweep():
     """Ten seeded runs on the CS 370 maze, with the spread of games played and shortest routes."""
     config = load_config(ROOT / "configs" / "default.toml")
     maze = load_maze(config.maze_file)
+    # Train once per seed, changing nothing else, and log each run as it finishes.
     rows = []
     for seed in SEEDS:
         result, report = train_once(maze, dataclasses.replace(config.training, seed=seed))
         rows.append(row(seed, result, report))
         log.info("seed %s: %s", seed, rows[-1])
+    # Summarize the ten runs: how many solved, and the spread of games, time and shortest routes.
     games = [r["games"] for r in rows]
     summary = {
         "maze": "cs370.maze",
         "seeds": SEEDS,
         "runs": rows,
+        # How many runs solved, and the spread of their game counts and times.
         "solved": sum(r["stop_reason"] == "solved" for r in rows),
         "all_cells_win": sum(r["wins"] == r["cells"] for r in rows),
         "games_median": statistics.median(games),
@@ -98,6 +103,7 @@ def seed_sweep():
         "games_max": max(games),
         "seconds_mean": round(statistics.mean(r["seconds"] for r in rows), 1),
         "solved_at_median": statistics.median(r["solved_at"] for r in rows),
+        # Shortest routes when every cell first won, and after polishing.
         "first_shortest_min": min(r["first_shortest_routes"] for r in rows),
         "first_shortest_max": max(r["first_shortest_routes"] for r in rows),
         "all_routes_shortest": sum(r["shortest_routes"] == r["cells"] for r in rows),
@@ -133,6 +139,7 @@ def summary():
         """Reads one evidence file written by an earlier job."""
         return json.loads((OUT / name).read_text(encoding="utf-8"))
 
+    # Load the JSON every other job wrote; the summary only reads, it never trains.
     sweep, stall_run, gen, audit = (
         load("sweep.json"),
         load("stall.json"),
@@ -141,18 +148,21 @@ def summary():
     )
     original = load("original.json")
     references = [load(path.name) for path in sorted(OUT.glob("reference-keras-*.json"))]
+    # The page is built as a list of Markdown lines, one section at a time.
     lines = [
         "# Evidence summary",
         "",
         "Regenerate with `python scripts/evidence.py` and `scripts/time_original.py`.",
         "",
     ]
+    # Section 1: the CS 370 notebook's timing against this package on each library version.
     lines += [
         "## Training speed on one computer (CS 370 maze, seed 1671)",
         "",
         "| Code | TensorFlow / Keras | Games | Moves | Seconds | ms per move | Cells won | Shortest routes |",
         "|---|---|---|---|---|---|---|---|",
     ]
+    # The original's audit is stored as text such as '50 of 50, 38 of 50 shortest', so split it apart.
     o = original
     won = o["audit"].split(" of ")[0] if o["audit"] else "?"
     shortest = o["audit"].split(", ")[1].split(" of ")[0] if o["audit"] else "?"
@@ -166,6 +176,7 @@ def summary():
             f"{r['games']} | {r['moves']:,} | {r['seconds']} | {r['ms_per_move']} | "
             f"{r['wins']} of {r['cells']} | {r['shortest_routes']} |"
         )
+    # Section 2: one table row per seed, then a one-line summary of the sweep.
     lines += [
         "",
         "## Ten seeds on the CS 370 maze",
@@ -175,6 +186,7 @@ def summary():
         "|---|---|---|---|---|---|---|---|",
     ]
     for r in sweep["runs"]:
+        # One row per seed: how it stopped, when every cell first won, and its shortest routes.
         lines.append(
             f"| {r['seed']} | {r['stop_reason']} | {r['solved_at']} | {r['games']} | {r['moves']:,} | "
             f"{r['seconds']} | {r['wins']} of {r['cells']} | "
@@ -182,11 +194,13 @@ def summary():
         )
     lines += [
         "",
+        # One sentence that sums up the sweep under the table.
         f"Solved {sweep['solved']} of {len(sweep['runs'])}; every cell won in {sweep['all_cells_win']}; "
         f"median {sweep['games_median']:g} games (range {sweep['games_min']} to {sweep['games_max']}); "
         f"mean {sweep['seconds_mean']} s per run.",
         "",
     ]
+    # Section 3: the run that cannot learn, and how early the stall rule ended it.
     lines += [
         "## Early stopping on a run that cannot learn",
         "",
@@ -195,6 +209,7 @@ def summary():
         f"up to {stall_run['max_epochs']:,}; best win rate {stall_run['best_win_rate']:.3f}.",
         "",
     ]
+    # Section 4: the generated maze's layout and how training went on it.
     lines += [
         "## A generated maze",
         "",
@@ -207,6 +222,7 @@ def summary():
         f"{gen['shortest_routes']} by a shortest route.",
         "",
     ]
+    # Section 5: the replay memory timing at three capacities.
     lines += [
         "## Replay memory: nanoseconds per insert into a full memory",
         "",
@@ -218,6 +234,7 @@ def summary():
             f"| {r['capacity']:,} | {r['list_ns_per_insert']:,} | {r['deque_ns_per_insert']} | "
             f"{r['speedup']}x |"
         )
+    # Section 6: advisories against the CS 370 pins and against the current pins.
     lines += [
         "",
         "## Dependency audit (pip-audit)",
@@ -231,6 +248,7 @@ def summary():
         f"Current pins ({', '.join(audit['current_pins'])}): {audit['current_advisory_count']} advisories.",
         "",
     ]
+    # Write the finished page with Unix line endings, so it compares cleanly between machines.
     (OUT / "SUMMARY.md").write_text("\n".join(lines), encoding="utf-8", newline="\n")
     return None
 
@@ -239,6 +257,7 @@ def stall():
     """A misconfigured run (a learning rate of 1e-9 cannot learn) that early stopping ends."""
     config = load_config(ROOT / "configs" / "default.toml")
     maze = load_maze(config.maze_file)
+    # Same maze and seed as the reference run, but a learning rate far too small to learn anything.
     training = dataclasses.replace(config.training, learning_rate=1e-9)
     result, report = train_once(maze, training)
     return {
@@ -254,6 +273,7 @@ def stall():
 def generated():
     """A run on a generated maze, showing the agent is not tied to the one CS 370 layout."""
     config = load_config(ROOT / "configs" / "generated.toml")
+    # Build the maze the configuration describes, then train on it with the default settings.
     settings = config.generate
     maze = generate_maze(settings.rows, settings.cols, settings.wall_density, settings.seed)
     result, report = train_once(maze, config.training)
@@ -267,11 +287,13 @@ def generated():
 
 def replay_timing():
     """Seconds per insert into a full memory: the starter's list with del [0] against a deque."""
+    # Time 20,000 inserts into a memory that is already full, at three sizes.
     results = []
     for capacity in (512, 10_000, 100_000):
         inserts = 20_000
         timings = {}
         for name in ("list", "deque"):
+            # Start each memory full, so every insert also has to drop the oldest item.
             memory = list(range(capacity)) if name == "list" else deque(range(capacity), maxlen=capacity)
             started = time.perf_counter()
             for item in range(inserts):
@@ -296,6 +318,7 @@ def dependency_audit():
 
     def audit(lines):
         """Runs pip-audit on a temporary requirements file holding `lines`."""
+        # Write the pins to a throwaway requirements file and run pip-audit on it as JSON.
         with tempfile.TemporaryDirectory() as folder:
             req = Path(folder) / "requirements.txt"
             req.write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -315,6 +338,7 @@ def dependency_audit():
                 text=True,
                 check=False,
             )
+        # Keep only the packages that have advisories, as 'name version': [advisory ids].
         report = json.loads(done.stdout)
         found = {}
         for dependency in report.get("dependencies", []):
@@ -323,6 +347,7 @@ def dependency_audit():
                 found[f"{dependency['name']} {dependency['version']}"] = ids
         return found
 
+    # The current pins are every 'name==version' line in requirements.txt.
     current = [line.strip() for line in (ROOT / "requirements.txt").read_text().splitlines() if "==" in line]
     old, new = audit(ORIGINAL_PINS), audit(current)
     return {
@@ -335,6 +360,7 @@ def dependency_audit():
     }
 
 
+# Every job the script can run, by the name --only accepts, in the order they run.
 JOBS = {
     "reference": reference,
     "sweep": seed_sweep,
@@ -348,17 +374,20 @@ JOBS = {
 
 def main() -> None:
     """Runs the chosen jobs (all of them by default) and writes each result to docs/evidence/."""
+    # Read which jobs to run, and keep the package's own progress lines out of the way.
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--only", nargs="+", choices=sorted(JOBS), help="run only these jobs")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s: %(message)s")
     logging.getLogger("pirate_agent").setLevel(logging.WARNING)
     OUT.mkdir(parents=True, exist_ok=True)
+    # Run each job and save its result as docs/evidence/<job>.json.
     for name in args.only or list(JOBS):
         log.info("running %s", name)
         data = JOBS[name]()
         if data is None:
             continue  # the summary writes its own Markdown file
+        # The reference run is named by its Keras version, so runs on old and new libraries sit side by side.
         file_name = f"{name}.json"
         if name == "reference":
             file_name = f"reference-keras-{data['versions']['keras']}.json"

@@ -2,7 +2,7 @@
 
 Programmer: Michael Soto
 Date: November 22, 2026
-Version: 2.1.2
+Version: 2.1.3
 Course: CS 499 Computer Science Capstone, Enhancement One (software design and engineering)
 Origin: qtrain(), Explorer, ReplayLearner, TargetSync and play_training_game() from the CS 370
 notebook.
@@ -200,6 +200,7 @@ class Trainer:
         BUDGET: `max_epochs` games are played first. Epsilon, the replay memory and the win
         history all start fresh on every call, so two runs never share state (finding S1).
         """
+        # Fresh state for this run: a new game, an empty replay memory and the explorer.
         cfg = self.config
         env = MazeEnv(self.maze, self.rewards)
         buffer = ReplayBuffer(cfg.memory_for(self.maze.size), self.rng)
@@ -211,16 +212,19 @@ class Trainer:
         recent: deque[bool] = deque(maxlen=window)  # the last `window` games, won or lost
         best = 0.0  # best full-window win rate so far, for the stall rule
         stale = 0  # games since that best improved
+        # Running totals and the record of every game, returned in the result.
         moves = 0
         win_rate = 0.0
         history: list[EpochRecord] = []
         reason = StopReason.BUDGET
+        # Route polishing: when every cell first won, and the best version found since.
         solved_at: int | None = None
         first_shortest: int | None = None
         best_shortest = -1  # most cells on a shortest route in any audited version
         best_snapshot: Any = None  # the weights of that version, restored at the end
         polish_stale = 0  # polishing games since best_shortest last improved
         started = time.perf_counter()
+        # One opening log line with the maze size and the stopping limits.
         log.info(
             "training on a %d x %d maze: %d starting cells, window %d, patience %d, up to %d games",
             *self.maze.shape,
@@ -229,13 +233,16 @@ class Trainer:
             cfg.patience,
             cfg.max_epochs,
         )
+        # Each pass of this loop is one game (an epoch); max_epochs is the hard budget.
         for epoch in range(cfg.max_epochs):
+            # Play one game, learning after every move, and record how it went.
             loss, game_moves, won = self._play_game(env, buffer, explorer, starts, epsilon)
             moves += game_moves
             recent.append(won)
             full = len(recent) == window
             win_rate = sum(recent) / window if full else 0.0  # 0 until the window fills, as in CS 370
             history.append(EpochRecord(epoch, loss, game_moves, won, win_rate, epsilon))
+            # A progress line every `log_every` games.
             if epoch % cfg.log_every == 0:
                 log.info(
                     "game %5d | loss %.4f | moves %4d | win rate %.3f | epsilon %.3f | %.1f s",
@@ -259,6 +266,7 @@ class Trainer:
             if win_rate >= cfg.target_win_rate:
                 report = self.audit()
                 if report.all_win:
+                    # The first time every cell wins, note the game number and start polishing.
                     if solved_at is None:
                         solved_at, first_shortest = epoch + 1, report.optimal
                         log.info(
@@ -267,8 +275,10 @@ class Trainer:
                             report.optimal,
                             report.cells,
                         )
+                    # Keep a copy of the weights whenever more cells take a shortest route.
                     if report.optimal > best_shortest:
                         best_shortest, best_snapshot, improved = report.optimal, self.agent.snapshot(), True
+                    # Enough shortest routes: the run is solved and stops here.
                     if report.optimal >= needed:
                         reason = StopReason.SOLVED
                         break
@@ -294,7 +304,9 @@ class Trainer:
         if best_snapshot is not None:
             self.agent.restore(best_snapshot)  # never end worse than the best version seen
             reason = StopReason.SOLVED
+        # Summarize the run in the log and return it as a TrainingResult.
         seconds = time.perf_counter() - started
+        # Complete means the kept version reached the configured share of shortest routes.
         complete = best_shortest >= needed if best_snapshot is not None else False
         log.info(
             "stopped (%s) after %d games and %d moves in %.1f s; best win rate %.3f; shortest routes %s",
@@ -305,6 +317,7 @@ class Trainer:
             max(best, win_rate),
             f"{best_shortest} of {len(starts)}" if best_snapshot is not None else "not audited",
         )
+        # Everything the run log and the command-line report need, in one frozen record.
         return TrainingResult(
             stop_reason=reason,
             epochs=len(history),
@@ -336,7 +349,9 @@ class Trainer:
         observation = env.reset(starts[int(self.rng.integers(len(starts)))])
         losses: list[float] = []
         status = Status.PLAYING
+        # Keep moving until the pirate wins or runs out of reward budget.
         while status is Status.PLAYING:
+            # Explore with a random move with probability epsilon; otherwise take the best known move.
             action = explorer.choose(env, self.agent, observation, epsilon)
             next_observation, reward, status = env.step(action)
             # Only a win is terminal. Running out of reward budget is a cutoff, not a place in
@@ -345,4 +360,5 @@ class Trainer:
             # Learn after every move from a random minibatch of stored moves (experience replay).
             losses.append(self.agent.learn(buffer.sample(self.config.batch_size)))
             observation = next_observation
+        # One learning step per move, so the number of losses is also the number of moves.
         return float(np.mean(losses)), len(losses), status is Status.WIN

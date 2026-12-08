@@ -2,7 +2,7 @@
 
 Programmer: Michael Soto
 Date: November 22, 2026
-Version: 2.1.2
+Version: 2.1.3
 Course: CS 499 Computer Science Capstone, Enhancement One (software design and engineering)
 Origin: rewrites TreasureMaze.py, a starter file SNHU supplied for CS 370 Project Two.
 
@@ -253,6 +253,7 @@ def parse_maze(data: bytes | str, source: str = "maze text") -> Maze:
     treasure (bottom-right if there is none). Blank lines and lines starting with ';' are
     ignored. Only ASCII is accepted, so look-alike Unicode characters cannot sneak in.
     """
+    # Bytes from a file are size-checked and decoded as strict ASCII; text passed in is used as is.
     if isinstance(data, bytes):
         if len(data) > MAX_FILE_BYTES:
             raise MazeError(f"{source} is {len(data):,} bytes; a maze file may be at most {MAX_FILE_BYTES:,}")
@@ -266,13 +267,16 @@ def parse_maze(data: bytes | str, source: str = "maze text") -> Maze:
             ) from None
     else:
         text = data
+    # Read the text one line at a time, building a list of rows of WALL and FREE values.
     rows: list[list[int]] = []
     target: Cell | None = None
     width: int | None = None
     for line_number, line in enumerate(text.splitlines(), start=1):
+        # Skip blank lines and ';' comment lines.
         stripped = line.rstrip()
         if not stripped or stripped.lstrip().startswith(FILE_COMMENT):
             continue
+        # Turn each character into a cell value; the treasure cell is free, and its position is saved.
         row: list[int] = []
         for col, char in enumerate(stripped):
             if char == FILE_WALL:
@@ -284,11 +288,13 @@ def parse_maze(data: bytes | str, source: str = "maze text") -> Maze:
                     raise MazeError(f"{source} line {line_number}: a maze may have only one treasure 'T'")
                 target = (len(rows), col)
                 row.append(FREE)
+            # Any other character is refused, with its line and column so it is easy to find.
             else:
                 raise MazeError(
                     f"{source} line {line_number}, column {col + 1}: unexpected character {char!r}; "
                     "use '#' for walls, '.' for free cells and 'T' for the treasure"
                 )
+        # The first row sets the width, and every later row must match it.
         if width is None:
             width = len(row)
         elif len(row) != width:
@@ -298,12 +304,14 @@ def parse_maze(data: bytes | str, source: str = "maze text") -> Maze:
         rows.append(row)
     if not rows:
         raise MazeError(f"{source} has no maze rows")
+    # from_grid runs the remaining checks: size limits, the treasure cell, and that every cell can win.
     return Maze.from_grid(rows, target)
 
 
 def load_maze(path: str | Path) -> Maze:
     """Reads and validates a .maze file. The size is checked before the file is read."""
     path = Path(path)
+    # Refuse the wrong kind of file, a missing one, or one too large, before reading it.
     if path.suffix != MAZE_SUFFIX:
         raise MazeError(f"{path.name}: maze files must end in '{MAZE_SUFFIX}'")
     if not path.is_file():
@@ -330,6 +338,7 @@ def generate_maze(
     the same seeded generator, so results repeat) when fewer than `min_free_share` of its
     cells remain free. Each attempt costs O(rows * cols).
     """
+    # Check every argument before drawing anything.
     for name, side in (("rows", rows), ("cols", cols)):
         if isinstance(side, bool) or not isinstance(side, int) or not MIN_SIDE <= side <= MAX_SIDE:
             raise MazeError(f"{name} must be a whole number from {MIN_SIDE} to {MAX_SIDE}; got {side!r}")
@@ -337,6 +346,7 @@ def generate_maze(
         raise MazeError(f"wall_density must be from 0.0 to 0.6; got {wall_density!r}")
     if not 0.0 < min_free_share <= 1.0:
         raise MazeError(f"min_free_share must be above 0.0 and at most 1.0; got {min_free_share!r}")
+    # A seeded generator, so the same arguments always give the same maze.
     rng = np.random.default_rng(seed)
     target = (rows - 1, cols - 1)
     needed = max(2, int(np.ceil(min_free_share * rows * cols)))  # the treasure plus one start cell

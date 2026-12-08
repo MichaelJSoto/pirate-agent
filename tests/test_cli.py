@@ -2,7 +2,7 @@
 
 Programmer: Michael Soto
 Date: November 22, 2026
-Version: 2.1.2
+Version: 2.1.3
 Course: CS 499 Computer Science Capstone, Enhancement One (software design and engineering)
 
 Intent:
@@ -78,6 +78,7 @@ def test_train_evaluate_play_and_tamper(tmp_path, capsys, caplog):
     EXIT_MODEL. The CS 370 results lived only in notebook output (finding S6); these run
     folders are what replaced it.
     """
+    # A 3 x 3 open maze trains in seconds, with its run folder inside the test's temporary folder.
     config = tmp_path / "tiny.toml"
     config.write_text(
         "[maze.generate]\nrows = 3\ncols = 3\nwall_density = 0.0\nseed = 1\n"
@@ -85,6 +86,7 @@ def test_train_evaluate_play_and_tamper(tmp_path, capsys, caplog):
         '[output]\nruns_dir = "runs"\n',
         encoding="utf-8",
     )
+    # train: the run solves, every cell wins, and the saved log holds no home folder path.
     assert main(["-q", "train", "--config", str(config)]) == EXIT_OK
     assert "Stopped: solved" in capsys.readouterr().out
     run_dir = next((tmp_path / "runs").iterdir())
@@ -93,13 +95,16 @@ def test_train_evaluate_play_and_tamper(tmp_path, capsys, caplog):
     assert log["audit"]["wins"] == log["audit"]["cells"] == 8
     assert str(Path.home()) not in (run_dir / "run.json").read_text(encoding="utf-8")
 
+    # evaluate: the model's hash matches the log, and the audit passes.
     assert main(["-q", "evaluate", "--run", str(run_dir)]) == EXIT_OK
     assert "model hash verified" in capsys.readouterr().out
 
+    # play: a good start cell reaches the treasure, and a badly typed one is an input error.
     assert main(["-q", "play", "--run", str(run_dir), "--start", "0,0"]) == EXIT_OK
     assert "Reached the treasure from (0, 0)" in capsys.readouterr().out
     assert main(["-q", "play", "--run", str(run_dir), "--start", "zero"]) == EXIT_INPUT
 
+    # Tampering: one extra byte changes the hash, so the model is refused before Keras reads it.
     model = run_dir / "model.keras"
     model.write_bytes(model.read_bytes() + b"\0")  # change the file after training
     assert main(["-q", "evaluate", "--run", str(run_dir)]) == EXIT_MODEL
