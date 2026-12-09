@@ -2,7 +2,7 @@
 
 Programmer: Michael Soto
 Date: November 22, 2026
-Version: 2.1.2
+Version: 2.1.3
 Course: CS 499 Computer Science Capstone, Enhancement One (software design and engineering)
 
 Intent:
@@ -21,6 +21,7 @@ from datetime import datetime
 
 import pytest
 
+# The run log functions under test, and the per-game record the history file is written from.
 from pirate_agent.runlog import (
     MAX_LOG_BYTES,
     RunLogError,
@@ -35,7 +36,7 @@ from pirate_agent.runlog import (
 )
 from pirate_agent.trainer import EpochRecord
 
-GOOD_HASH = "ab" * 32
+GOOD_HASH = "ab" * 32  # 64 hex digits: shaped like a SHA-256, though it hashes nothing
 
 
 def record(maze):
@@ -54,6 +55,7 @@ def test_round_trip(tmp_path, cs370_maze):
 
     The write goes to a temporary file that is then renamed, and none is left behind.
     """
+    # Write a log, read it back, and check the hash and the maze survived the trip.
     path = tmp_path / "run.json"
     write_run_log(path, record(cs370_maze))
     loaded = read_run_log(path)

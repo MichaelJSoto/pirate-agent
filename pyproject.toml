@@ -1,28 +1,33 @@
 # Package metadata, the command-line entry point, and the settings for pytest, Ruff and codespell.
-# Programmer: Michael Soto | Date: November 22, 2026 | Version: 2.1.2
+# Programmer: Michael Soto | Date: November 22, 2026 | Version: 2.1.3
 # Intent: one file that tells another developer how the project is built, run, linted and tested.
 # Decision: exact dependency versions live in requirements.txt, which CI audits, so this file only
 # names the packages; that keeps one reviewed source of truth for what is installed.
 
+# How pip builds the package: setuptools, from the src folder.
 [build-system]
 requires = ["setuptools>=69"]
 build-backend = "setuptools.build_meta"
 
+# The package name, its version (kept equal to __version__) and what it needs at run time.
 [project]
 name = "pirate-agent"
-version = "2.1.2"
+version = "2.1.3"
 description = "A deep Q-learning pirate that learns to reach the treasure in a validated maze."
 readme = "README.md"
 requires-python = ">=3.12"
 authors = [{ name = "Michael Soto" }]
 dependencies = ["numpy", "tensorflow", "keras"]
 
+# Installing the package adds a pirate-agent command that runs cli.main().
 [project.scripts]
 pirate-agent = "pirate_agent.cli:main"
 
+# The importable code lives under src/, so the tests always run the installed layout.
 [tool.setuptools.packages.find]
 where = ["src"]
 
+# pytest finds the tests, imports from src, and hides TensorFlow's own deprecation noise.
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
@@ -30,6 +35,7 @@ addopts = "-ra"
 markers = ["tf: needs TensorFlow (agent, trainer and command-line tests)"]
 filterwarnings = ["ignore::DeprecationWarning:tensorflow.*", "ignore::DeprecationWarning:keras.*"]
 
+# Ruff formats and lints everything except the untouched CS 370 original.
 [tool.ruff]
 line-length = 110
 target-version = "py312"
@@ -47,5 +53,6 @@ select = ["E", "W", "F", "I", "B", "UP", "N", "SIM", "S", "D1"]
 # pytest uses plain assert statements.
 "tests/*" = ["S101"]
 
+# codespell checks spelling in code and docs, skipping the original, notebooks, models and runs.
 [tool.codespell]
 skip = "./original,*.ipynb,*.keras,./runs,./.git"

@@ -2,7 +2,7 @@
 
 Programmer: Michael Soto
 Date: November 15, 2026
-Version: 2.1.1
+Version: 2.1.3
 Course: CS 499 Computer Science Capstone, Enhancement One (software design and engineering)
 
 Intent:
@@ -30,6 +30,7 @@ import sys
 import time
 from pathlib import Path
 
+# The repository root and the untouched CS 370 notebook and starter files.
 ROOT = Path(__file__).resolve().parents[1]
 ORIGINAL = ROOT / "original"
 os.environ.setdefault("MPLBACKEND", "Agg")  # draw figures off screen
@@ -38,10 +39,12 @@ LAST_CELL = "audit_rows = PolicyAudit(model, maze).rows()"  # the route audit ce
 
 def code_cells():
     """Yields each code cell of the original notebook, minus shell (!) and magic (%) lines."""
+    # A notebook is JSON; each cell's source is a list of lines.
     notebook = json.loads((ORIGINAL / "Soto_Michael_ProjectTwo.ipynb").read_text(encoding="utf-8"))
     for cell in notebook["cells"]:
         if cell["cell_type"] != "code":
             continue
+        # Drop the shell and magic lines, which plain Python cannot run, and keep the original for matching.
         source = "".join(cell["source"])
         lines = [line for line in source.splitlines() if not line.lstrip().startswith(("!", "%"))]
         yield "\n".join(lines), source
@@ -51,6 +54,7 @@ def main() -> None:
     """Runs the notebook's cells up to the route audit, times the qtrain() cell, and writes original.json."""
     sys.path.insert(0, str(ORIGINAL))  # so `from TreasureMaze import TreasureMaze` finds the starter files
     os.chdir(ORIGINAL)
+    # Every cell runs in one shared namespace, the way Jupyter runs them, with printing captured.
     namespace: dict[str, object] = {"__name__": "__notebook__"}
     printed = io.StringIO()
     train_seconds = None
@@ -58,10 +62,12 @@ def main() -> None:
         for code, source in code_cells():
             started = time.perf_counter()
             exec(compile(code, "<notebook cell>", "exec"), namespace)  # noqa: S102 (our own notebook)
+            # Only the cell that calls qtrain() is timed; it is the training run itself.
             if "qtrain(model, maze" in source:
                 train_seconds = time.perf_counter() - started
             if LAST_CELL in source:
                 break
+    # Read the results back out of what the notebook printed and the objects it left behind.
     output = printed.getvalue()
     reached = re.search(r"Reached 100% win rate at epoch (\d+)", output)
     explorer = namespace["explorer"]
@@ -70,6 +76,7 @@ def main() -> None:
     import numpy
     import tensorflow
 
+    # Record the library versions the original ran on next to its numbers.
     result = {
         "code": "original/Soto_Michael_ProjectTwo.ipynb, executed cell by cell",
         "versions": {
@@ -85,8 +92,10 @@ def main() -> None:
         "train_seconds": round(train_seconds, 1) if train_seconds else None,
         "audit": audit[0] if audit else None,
     }
+    # Time per move is the fair comparison, since the original and the package play different game counts.
     if result["moves"] and result["train_seconds"]:
         result["ms_per_move"] = round(1000 * result["train_seconds"] / result["moves"], 2)
+    # Save the result for evidence.py's summary and print it.
     out = ROOT / "docs" / "evidence" / "original.json"
     out.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8", newline="\n")
     print(json.dumps(result, indent=2))

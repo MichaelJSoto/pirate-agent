@@ -2,7 +2,7 @@
 
 Programmer: Michael Soto
 Date: November 22, 2026
-Version: 2.1.2
+Version: 2.1.3
 Course: CS 499 Computer Science Capstone, Enhancement One (software design and engineering)
 Origin: build_model() and train_step() from the CS 370 notebook, and get_data() from the
 GameExperience.py starter file.
@@ -47,6 +47,7 @@ def _not_windows_gpu_notice(record: logging.LogRecord) -> bool:
 logging.getLogger("tensorflow").addFilter(_not_windows_gpu_notice)
 logging.getLogger("tensorflow").setLevel(logging.ERROR)
 
+# Hashing, a timing-safe compare, and archive and temp-folder tools for the safe model load.
 import hashlib
 import hmac
 import io
@@ -57,6 +58,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+# Keras and TensorFlow load only after the environment settings above are in place.
 import keras
 import numpy as np
 import tensorflow as tf
@@ -93,7 +95,9 @@ class ModelIntegrityError(ModelFileError):
 
 def configure_determinism(seed: int) -> None:
     """Seeds Python, NumPy and TensorFlow together and asks TensorFlow for deterministic kernels."""
+    # One call seeds Python's random, NumPy and TensorFlow with the same number.
     keras.utils.set_random_seed(seed)
+    # Ask TensorFlow for kernels that give the same result every run, at some cost in speed.
     tf.config.experimental.enable_op_determinism()
 
 
@@ -104,11 +108,14 @@ def build_network(input_size: int, num_actions: int = NUM_ACTIONS) -> keras.Sequ
     """
     return keras.Sequential(
         [
+            # The input is the flattened maze: one value per cell.
             keras.Input(shape=(input_size,)),
+            # Two hidden layers, each as wide as the maze, with a learned leaky activation.
             keras.layers.Dense(input_size),
             keras.layers.PReLU(),
             keras.layers.Dense(input_size),
             keras.layers.PReLU(),
+            # The output is one Q-value per move: left, up, right, down.
             keras.layers.Dense(num_actions),
         ]
     )
@@ -126,6 +133,8 @@ def sha256_file(path: str | Path) -> str:
 
 def _check_classes(node: Any) -> None:
     """Walks a Keras configuration and refuses any class outside ALLOWED_CLASSES."""
+    # A dictionary that names a class is checked against the allowlist, and so is any custom
+    # object it registers; then every value inside it is walked in turn.
     if isinstance(node, dict):
         if "class_name" in node:
             pair = (node.get("module"), node.get("class_name"))
@@ -137,6 +146,7 @@ def _check_classes(node: Any) -> None:
                 raise ModelFileError(f"the model uses a custom object {node['registered_name']!r}")
         for value in node.values():
             _check_classes(value)
+    # A list, such as a model's list of layers, is walked item by item.
     elif isinstance(node, list):
         for value in node:
             _check_classes(value)
@@ -177,6 +187,7 @@ def inspect_model_bytes(data: bytes, expected_sha256: str, name: str = "model") 
 def load_network(path: str | Path, expected_sha256: str, input_size: int | None = None) -> keras.Model:
     """Loads a saved network only after inspect_model_bytes() passes. Returns the uncompiled network."""
     path = Path(path)
+    # The cheap checks come first: the file type, that the file exists, and its size on disk.
     if path.suffix != MODEL_SUFFIX:
         raise ModelFileError(
             f"{path.name}: only {MODEL_SUFFIX} files are loaded; .h5 and pickle files are refused"
@@ -226,8 +237,10 @@ class DQNAgent:
         # gradient steps, so the targets the online network chases hold still between syncs.
         self.target_network = keras.models.clone_model(network)
         self.target_network.set_weights(network.get_weights())
+        # Adam is built against the weights now, so its state exists before the first compiled step.
         self.optimizer = keras.optimizers.Adam(learning_rate=learning_rate)
         self.optimizer.build(network.trainable_variables)
+        # The loss is the mean squared gap between the Bellman targets and the predicted Q-values.
         self.loss_fn = keras.losses.MeanSquaredError()
         self.discount = float(discount)
         self.target_sync_every = int(target_sync_every)
@@ -256,6 +269,7 @@ class DQNAgent:
 
     def q_values(self, observation: np.ndarray) -> np.ndarray:
         """The four Q-values for one observation."""
+        # Turn one observation into a batch of one, run the compiled network, and return its row.
         batch = np.asarray(observation, dtype=np.float32).reshape(1, -1)
         return self._predict(tf.constant(batch)).numpy()[0]
 
@@ -265,6 +279,7 @@ class DQNAgent:
 
     def greedy_actions(self, observations: np.ndarray) -> np.ndarray:
         """The greedy move for each row of an (n, cells) batch, in one network call."""
+        # Score every row at once, then take the highest-valued move in each row.
         batch = np.asarray(observations, dtype=np.float32).reshape(len(observations), -1)
         return np.argmax(self._predict(tf.constant(batch)).numpy(), axis=1)
 
@@ -274,6 +289,7 @@ class DQNAgent:
 
     def restore(self, snapshot: list[np.ndarray]) -> None:
         """Puts saved weights back into the online and target networks."""
+        # The target network is synced too, so both networks continue from the same weights.
         self.network.set_weights(snapshot)
         self.sync_target()
 
@@ -292,6 +308,7 @@ class DQNAgent:
             tf.constant(next_states),
             tf.constant(dones),
         )
+        # Count the step, and refresh the target network every `target_sync_every` steps.
         self.updates += 1
         if self.updates % self.target_sync_every == 0:
             self.sync_target()
@@ -304,8 +321,10 @@ class DQNAgent:
     def save(self, path: str | Path) -> str:
         """Writes the network as a .keras file and returns its SHA-256 for the run log."""
         path = Path(path)
+        # Only the .keras format is written; it is the only format load_network() will read back.
         if path.suffix != MODEL_SUFFIX:
             raise ModelFileError(f"{path.name}: models are saved only as {MODEL_SUFFIX} files")
+        # Hash the bytes actually on disk, which is what load_network() will compare against later.
         self.network.save(path)
         return sha256_file(path)
 
@@ -332,8 +351,10 @@ class DQNAgent:
         # Only the move that was taken gets a new target; the other three keep their own values, so
         # their error is zero and they do not pull on the gradient.
         targets = tf.stop_gradient(q_values * (1.0 - taken) + taken * bellman[:, None])
+        # Record the forward pass so the tape can work out how each weight affected the loss.
         with tf.GradientTape() as tape:
             loss = self.loss_fn(targets, self.network(states, training=True))
+        # Then move every weight a small step downhill with Adam.
         gradients = tape.gradient(loss, self.network.trainable_variables)
         self.optimizer.apply_gradients(zip(gradients, self.network.trainable_variables, strict=True))
         return loss

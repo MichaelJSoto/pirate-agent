@@ -2,7 +2,7 @@
 
 Programmer: Michael Soto
 Date: November 22, 2026
-Version: 2.1.2
+Version: 2.1.3
 Course: CS 499 Computer Science Capstone, Enhancement One (software design and engineering)
 
 Intent:
@@ -24,6 +24,7 @@ from pirate_agent.maze import MOVES, PIRATE_MARK, Action, MazeEnv, shortest_move
 
 def bfs_policy(maze):
     """A perfect policy: always step to a neighbor one move closer to the treasure."""
+    # One breadth-first search gives every free cell's distance to the treasure.
     distance = shortest_moves(maze.grid, maze.target)
     cols = maze.shape[1]
 
@@ -32,8 +33,10 @@ def bfs_policy(maze):
 
         O(1) per move after the one search above: at most four lookups in `distance`.
         """
+        # The observation is the flattened maze, so the pirate's index converts back to (row, col).
         index = int(np.argmax(observation[0] == PIRATE_MARK))
         row, col = divmod(index, cols)
+        # Try each move and take the first one that lands one step closer; walls have no distance.
         for action, (d_row, d_col) in MOVES.items():
             nxt = (row + d_row, col + d_col)
             if distance.get(nxt, 10**9) == distance[(row, col)] - 1:
